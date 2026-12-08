@@ -57,7 +57,7 @@ cat > lib/supabase/client.ts <<'CLIENT'
 'use client';
 
 import { createBrowserClient } from '@supabase/ssr';
-import { getSupabaseEnv } from './config';
+import { getSiteUrl, getSupabaseEnv } from './config';
 
 export function createSupabaseBrowserClient() {
   const { url, publishableKey, isConfigured } = getSupabaseEnv();
@@ -112,7 +112,7 @@ export async function signUpWithEmailPassword(email: string, password: string) {
   const supabase = createSupabaseBrowserClient();
   if (!supabase) throw new Error('Supabase is not configured. Check the Vercel Supabase URL and public key settings.');
   const claimToken = await getGuestClaimToken(supabase);
-  const callbackUrl = new URL('/auth/callback', window.location.origin);
+  const callbackUrl = new URL('/auth/callback', getSiteUrl());
   callbackUrl.searchParams.set('next', '/dashboard');
   if (claimToken) callbackUrl.searchParams.set('claim_token', claimToken);
   const { data, error } = await supabase.auth.signUp({
@@ -398,15 +398,36 @@ if 'signInWithGoogle' in s or 'Continue with Google' in s:
     raise SystemExit('A Google login reference remains in dashboard')
 p.write_text(s)
 
+p=Path('lib/supabase/config.ts')
+s=p.read_text()
+old_site_url = """export function getSiteUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin;
+  }
+  return process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+}"""
+new_site_url = """export function getSiteUrl(): string {
+  // Use the configured canonical production URL before any local or preview origin.
+  return process.env.NEXT_PUBLIC_SITE_URL
+    || (typeof window !== 'undefined' && window.location?.origin)
+    || 'http://localhost:3000';
+}"""
+if old_site_url in s:
+    s = s.replace(old_site_url, new_site_url)
+elif new_site_url not in s:
+    raise SystemExit('Could not patch getSiteUrl safely')
+p.write_text(s)
+
 p=Path('lib/data/deities.ts')
 s=p.read_text()
 s=re.sub(
-    r"image: 'https://[^']+/images/deities/([a-z0-9_-]+)\\.webp',",
+    r"image: 'https?://[^']*/images/deities/([a-z0-9_-]+)\.(?:webp|jpe?g|png|svg)',",
     lambda m: f"image: '/images/deities/{m.group(1)}.{ 'svg' if m.group(1) == 'om' else 'jpg' }',",
     s
 )
-if len(re.findall(r"image: '/images/deities/", s)) != 12:
-    raise SystemExit('Expected 12 local deity image paths after rewrite')
+local_count = len(re.findall(r"image: '/images/deities/", s))
+if local_count != 12:
+    raise SystemExit(f'Expected 12 local deity image paths after rewrite; found {local_count}')
 p.write_text(s)
 PY
 
