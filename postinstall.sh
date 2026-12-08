@@ -429,6 +429,27 @@ local_count = len(re.findall(r"image: '/images/deities/", s))
 if local_count != 12:
     raise SystemExit(f'Expected 12 local deity image paths after rewrite; found {local_count}')
 p.write_text(s)
+
+# Replace the last hard-coded image URLs in the landing hero and site header.
+legacy_host = 'https://naam-jap-seva-7z06b5nor-aryanmakwanaa21-8255s-projects.vercel.app/images/deities/'
+replacements = [
+    (Path('app/page.tsx'), legacy_host + 'krishna.webp', '/images/deities/krishna.jpg'),
+    (Path('components/AppShell.tsx'), legacy_host + 'om.webp', '/images/deities/om.svg'),
+]
+for path, old_url, local_url in replacements:
+    source = path.read_text()
+    if old_url in source:
+        source = source.replace(old_url, local_url)
+    if local_url not in source:
+        raise SystemExit(f'Expected local image reference missing in {path}')
+    path.write_text(source)
+
+# Prevent another build from silently publishing legacy remote deity image URLs.
+for root in (Path('app'), Path('components'), Path('lib')):
+    for path in root.rglob('*'):
+        if path.is_file() and path.suffix in ('.ts', '.tsx', '.js', '.jsx'):
+            if legacy_host in path.read_text(errors='ignore'):
+                raise SystemExit(f'Legacy deity image URL remains in {path}')
 PY
 
 if [ -f README.md ]; then
